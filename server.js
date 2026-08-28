@@ -19,6 +19,9 @@
  *  - bp_get_historical_trades  paginated historical public trades
  *  - bp_get_funding_rates    funding rate history for a perp symbol
  *  - bp_get_system_status    exchange system status
+ *  - bp_get_securities       Backpack Securities: tradable tokenized stocks, sessions, constraints
+ *  - bp_get_market_sessions  stock market session hours (stocks trade on a schedule, unlike crypto)
+ *  - bp_get_market_holidays  stock market closures / shortened-hours days
  *
  * Read-only. Only calls Backpack's public REST API. No API keys,
  * no signing, nothing account-specific or sensitive.
@@ -277,6 +280,60 @@ function buildServer() {
     async () => {
       try {
         const data = await fetchJson('/status');
+        return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+      } catch (err) {
+        return { content: [{ type: 'text', text: 'Error: ' + err.message }], isError: true };
+      }
+    }
+  );
+
+  server.registerTool(
+    'bp_get_securities',
+    {
+      title: 'Get Backpack tradable securities',
+      description:
+        'List tradable securities on Backpack Securities (tokenized stocks, e.g. AAPL, MSFT, SPY) - which market sessions each trades in, and quantity constraints per session. Stock RFQ symbols have the form <SECURITY>_USDC_RFQ (e.g. AAPL.US_USDC_RFQ) and are NOT returned by bp_get_markets; some listed stocks additionally have a spot order-book market (rwaMarketType STOCK in bp_get_markets) that trades outside RFQ market-session hours.',
+      inputSchema: {}
+    },
+    async () => {
+      try {
+        const data = await fetchJson('/securities');
+        return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+      } catch (err) {
+        return { content: [{ type: 'text', text: 'Error: ' + err.message }], isError: true };
+      }
+    }
+  );
+
+  server.registerTool(
+    'bp_get_market_sessions',
+    {
+      title: 'Get Backpack stock market sessions',
+      description:
+        'List market session definitions (name, start/end time, timezone, weekdays) that Backpack Securities (tokenized stocks) trade in. Use bp_get_securities to see which sessions a specific security trades in. Useful for "why can\'t I trade this stock right now" tickets - unlike crypto markets, stocks only trade during defined session hours.',
+      inputSchema: {}
+    },
+    async () => {
+      try {
+        const data = await fetchJson('/market-sessions');
+        return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+      } catch (err) {
+        return { content: [{ type: 'text', text: 'Error: ' + err.message }], isError: true };
+      }
+    }
+  );
+
+  server.registerTool(
+    'bp_get_market_holidays',
+    {
+      title: 'Get Backpack stock market holidays',
+      description:
+        'List market closures and shortened-hours days for Backpack Securities (tokenized stocks). A holiday with no start/end time is a full-day closure; otherwise the market is closed between the given start and end time (local to the timezone) on that date. Check this before telling a customer a stock order "should have" filled.',
+      inputSchema: {}
+    },
+    async () => {
+      try {
+        const data = await fetchJson('/market-holidays');
         return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
       } catch (err) {
         return { content: [{ type: 'text', text: 'Error: ' + err.message }], isError: true };
