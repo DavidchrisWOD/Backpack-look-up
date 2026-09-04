@@ -22,6 +22,15 @@
  *  - bp_get_securities       Backpack Securities: tradable tokenized stocks, sessions, constraints
  *  - bp_get_market_sessions  stock market session hours (stocks trade on a schedule, unlike crypto)
  *  - bp_get_market_holidays  stock market closures / shortened-hours days
+ *  - bp_get_assets                     supported assets, deposit/withdraw details
+ *  - bp_get_collateral                 collateral weight/haircut per asset
+ *  - bp_get_borrow_lend_markets        lending market rates/utilization
+ *  - bp_get_borrow_lend_markets_history historical lending rates
+ *  - bp_get_market                     single-symbol market detail
+ *  - bp_get_open_interest              open interest per market
+ *  - bp_get_ping                       raw API connectivity check
+ *  - bp_get_time                       server time (for clock-drift/signature troubleshooting)
+ *  - bp_get_wallets                    supported deposit/withdrawal chains
  *
  * Read-only. Only calls Backpack's public REST API. No API keys,
  * no signing, nothing account-specific or sensitive.
@@ -334,6 +343,174 @@ function buildServer() {
     async () => {
       try {
         const data = await fetchJson('/market-holidays');
+        return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+      } catch (err) {
+        return { content: [{ type: 'text', text: 'Error: ' + err.message }], isError: true };
+      }
+    }
+  );
+
+  server.registerTool(
+    'bp_get_assets',
+    {
+      title: 'Get Backpack supported assets',
+      description:
+        'List all assets supported by Backpack Exchange, including deposit/withdrawal details (supported networks, minimums, fees). Use for "is X asset supported" and deposit/withdrawal questions.',
+      inputSchema: {}
+    },
+    async () => {
+      try {
+        const data = await fetchJson('/assets');
+        return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+      } catch (err) {
+        return { content: [{ type: 'text', text: 'Error: ' + err.message }], isError: true };
+      }
+    }
+  );
+
+  server.registerTool(
+    'bp_get_collateral',
+    {
+      title: 'Get Backpack collateral weights',
+      description:
+        'Get collateral weight/haircut information per asset, used for cross-collateral margin calculations. Relevant for margin/liquidation disputes involving non-USDC collateral.',
+      inputSchema: {}
+    },
+    async () => {
+      try {
+        const data = await fetchJson('/collateral');
+        return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+      } catch (err) {
+        return { content: [{ type: 'text', text: 'Error: ' + err.message }], isError: true };
+      }
+    }
+  );
+
+  server.registerTool(
+    'bp_get_borrow_lend_markets',
+    {
+      title: 'Get Backpack borrow/lend markets',
+      description: 'List Backpack\'s borrow/lend markets with current rates and utilization.',
+      inputSchema: {}
+    },
+    async () => {
+      try {
+        const data = await fetchJson('/borrowLend/markets');
+        return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+      } catch (err) {
+        return { content: [{ type: 'text', text: 'Error: ' + err.message }], isError: true };
+      }
+    }
+  );
+
+  server.registerTool(
+    'bp_get_borrow_lend_markets_history',
+    {
+      title: 'Get Backpack borrow/lend market rate history',
+      description: 'Get historical borrow/lend rates for Backpack\'s lending markets.',
+      inputSchema: {
+        symbol: z.string().optional().describe('Asset/market symbol to filter by. Omit for all.'),
+        interval: z.string().optional().describe('Time interval for the history, e.g. 1d.')
+      }
+    },
+    async ({ symbol, interval }) => {
+      try {
+        const params = [];
+        if (symbol) params.push(`symbol=${encodeURIComponent(symbol)}`);
+        if (interval) params.push(`interval=${encodeURIComponent(interval)}`);
+        const path = '/borrowLend/markets/history' + (params.length ? '?' + params.join('&') : '');
+        const data = await fetchJson(path);
+        return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+      } catch (err) {
+        return { content: [{ type: 'text', text: 'Error: ' + err.message }], isError: true };
+      }
+    }
+  );
+
+  server.registerTool(
+    'bp_get_market',
+    {
+      title: 'Get Backpack single market detail',
+      description: 'Get full detail for one specific market by symbol (faster/more targeted than bp_get_markets when you already know the symbol).',
+      inputSchema: {
+        symbol: z.string().describe('Market symbol, e.g. SOL_USDC')
+      }
+    },
+    async ({ symbol }) => {
+      try {
+        const data = await fetchJson(`/market?symbol=${encodeURIComponent(symbol)}`);
+        return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+      } catch (err) {
+        return { content: [{ type: 'text', text: 'Error: ' + err.message }], isError: true };
+      }
+    }
+  );
+
+  server.registerTool(
+    'bp_get_open_interest',
+    {
+      title: 'Get Backpack open interest',
+      description: 'Get current open interest for a market symbol, or all markets if omitted. Useful for gauging market conditions and position crowding.',
+      inputSchema: {
+        symbol: z.string().optional().describe('Market symbol. Omit for all.')
+      }
+    },
+    async ({ symbol }) => {
+      try {
+        const path = '/openInterest' + (symbol ? `?symbol=${encodeURIComponent(symbol)}` : '');
+        const data = await fetchJson(path);
+        return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+      } catch (err) {
+        return { content: [{ type: 'text', text: 'Error: ' + err.message }], isError: true };
+      }
+    }
+  );
+
+  server.registerTool(
+    'bp_get_ping',
+    {
+      title: 'Ping Backpack API',
+      description: 'Basic raw connectivity check to the Backpack API (distinct from bp_get_system_status, which reflects trading-engine status).',
+      inputSchema: {}
+    },
+    async () => {
+      try {
+        const data = await fetchJson('/ping');
+        return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+      } catch (err) {
+        return { content: [{ type: 'text', text: 'Error: ' + err.message }], isError: true };
+      }
+    }
+  );
+
+  server.registerTool(
+    'bp_get_time',
+    {
+      title: 'Get Backpack server time',
+      description:
+        'Get Backpack\'s current server time. Use this to independently check for clock drift when troubleshooting "invalid signature" API issues - a customer\'s local timestamp being outside the signing window is one of the most common causes.',
+      inputSchema: {}
+    },
+    async () => {
+      try {
+        const data = await fetchJson('/time');
+        return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+      } catch (err) {
+        return { content: [{ type: 'text', text: 'Error: ' + err.message }], isError: true };
+      }
+    }
+  );
+
+  server.registerTool(
+    'bp_get_wallets',
+    {
+      title: 'Get Backpack supported wallets/chains',
+      description: 'Get information on supported deposit/withdrawal blockchain networks.',
+      inputSchema: {}
+    },
+    async () => {
+      try {
+        const data = await fetchJson('/wallets');
         return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
       } catch (err) {
         return { content: [{ type: 'text', text: 'Error: ' + err.message }], isError: true };
