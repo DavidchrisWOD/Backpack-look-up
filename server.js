@@ -436,7 +436,10 @@ function parseRedocHtml(html, baseUrl) {
   if (headed.length >= 3) {
     for (const s of sections) {
       const body = s.lines.join('\n').trim();
-      if (body.length < 15) continue;
+      // Tiny sections are noise, except an endpoint's own heading: its parameter and response
+      // sections follow it, and without the heading they would be attached to the previous endpoint.
+      const isOperationHead = /\/operation\//.test(s.anchor || '');
+      if (body.length < 15 && !isOperationHead) continue;
       let endpoint = '';
       for (let i = 0; i < Math.min(s.lines.length, 8); i++) {
         const one = /^(get|post|put|patch|delete)\s+(\/\S+)/i.exec(s.lines[i]);
@@ -470,6 +473,90 @@ function parseRedocHtml(html, baseUrl) {
     }
   }
   return out;
+}
+
+// ---- Redoc: one page per API endpoint ---------------------------------------
+//
+// The raw page splits every endpoint into 4-5 headings: the operation ("Get K-lines."),
+// then "query Parameters", "header Parameters", "Request Body schema", "Responses",
+// "Request samples", "Response samples". Left as separate pages, the parameter table sits
+// under a title that does not say which endpoint it belongs to ("query Parameters") with a
+// URL that is just the page root, so a search for one endpoint's parameters returns several
+// identical-looking hits and the agent can mix endpoints up. Here every operation and its
+// sub-sections are merged into ONE page titled "Get K-lines [GET /api/v1/klines]", with the
+// operation's own anchor, and each part is labelled inside the text.
+const REDOC_OP_ANCHOR = /^tag\/[^/]+\/operation\//;
+const REDOC_SUB_TITLE = /^(?:query|header|path|cookie) Parameters$|^Request Body schema\b|^Responses$|^Request samples$|^Response samples$/i;
+
+function redocSubLabel(title) {
+  return String(title).replace(/\s*\[[^\]]*\]\s*$/, '').trim();
+}
+
+function finishRedocOperation(op) {
+  const head = op.head;
+  let endpoint = head.extraTitle || '';
+  if (!endpoint) {
+    for (const p of op.parts) {
+      if (p.extraTitle) { endpoint = p.extraTitle; break; }
+    }
+  }
+  if (!endpoint) {
+    // "Responses" blocks print the verb and path, e.g. "200 400 500 get /api/v1/klines https://...".
+    for (const p of op.parts) {
+      if (!/^Responses$/i.test(redocSubLabel(p.title))) continue;
+      const m = /\b(get|post|put|patch|delete)\s+(\/api\/[\w\-/{}.:]+)/i.exec(p.text);
+      if (m) { endpoint = `${m[1].toUpperCase()} ${m[2]}`; break; }
+    }
+  }
+  const name = redocSubLabel(head.title).replace(/[.\s]+$/, '');
+  const blocks = head.text ? [head.text] : [];
+  if (endpoint) blocks.unshift(`${endpoint}${head.group ? ` (${head.group})` : ''}`);
+  for (const p of op.parts) blocks.push(`--- ${redocSubLabel(p.title)} ---\n${p.text}`);
+  return {
+    title: endpoint ? `${name} [${endpoint}]` : name,
+    extraTitle: endpoint,
+    anchor: head.anchor,
+    text: blocks.join('\n\n'),
+    group: head.group,
+    nav: head.nav
+  };
+}
+
+function groupRedocOperations(sections) {
+  const out = [];
+  let op = null;
+  const flush = () => {
+    if (op) {
+      if (op.parts.length) out.push(finishRedocOperation(op));
+      else if (op.head.text.length >= 15) out.push(op.head); // nothing to merge: leave as is
+    }
+    op = null;
+  };
+  for (const s of sections) {
+    if (s.anchor && REDOC_OP_ANCHOR.test(s.anchor)) {
+      flush();
+      op = { head: s, parts: [] };
+      continue;
+    }
+    if (op && !s.anchor && s.group === op.head.group && REDOC_SUB_TITLE.test(redocSubLabel(s.title))) {
+      op.parts.push(s);
+      continue;
+    }
+    flush();
+    out.push(s);
+  }
+  flush();
+  return out;
+}
+
+// Headings that repeat across sections ("Stream Name Format" appears under every stream)
+// get their section name in front, so each hit says where it is from.
+function disambiguateRedocTitles(list) {
+  const count = new Map();
+  for (const s of list) count.set(s.title, (count.get(s.title) || 0) + 1);
+  return list.map((s) =>
+    count.get(s.title) > 1 && s.group && s.group !== s.title && !s.title.startsWith(s.group) ? { ...s, title: `${s.group}: ${s.title}` } : s
+  );
 }
 
 // API enum lists run to thousands of values and drown everything else. In the compact view
@@ -637,14 +724,20 @@ async function buildGitbook(si, src) {
 async function buildRedoc(si, src) {
   const host = new URL(src.url).host;
   const html = await fetchDocText(src.url, { maxBytes: 40 * 1024 * 1024, allowedHost: host });
-  const sections = parseRedocHtml(html, src.url);
+  const sections = disambiguateRedocTitles(groupRedocOperations(parseRedocHtml(html, src.url)));
   if (!sections.length) throw new Error('no readable sections found on the API reference page');
   const base = new URL(src.url);
   base.hash = '';
   si.pagesListed = sections.length;
+  // Every page needs its own URL: bp_read_doc finds a page by URL, and several headings on this
+  // one HTML page share an anchor ("Stream Name Format" appears under every stream). The 2nd,
+  // 3rd... page with the same anchor gets "~2", "~3" on its fragment so each can be opened.
+  const usedUrlKeys = new Set();
   sections.forEach((s, i) => {
     const frag = s.anchor ? '#' + s.anchor : '';
-    const url = base.toString() + frag;
+    let url = base.toString() + frag;
+    for (let n = 2; usedUrlKeys.has(normKey(url)); n++) url = base.toString() + (frag || '#') + '~' + n;
+    usedUrlKeys.add(normKey(url));
     addDoc(
       si,
       { key: normKey(url) || `${base.host}/#s${i}`, url, title: s.title, extraTitle: s.extraTitle, section: s.group, nav: s.nav },
@@ -1009,7 +1102,7 @@ function docsStatusReport() {
 
 
 function buildServer() {
-  const server = new McpServer({ name: 'backpack-lookup', version: '2.0.0' });
+  const server = new McpServer({ name: 'backpack-lookup', version: '2.1.0' });
 
   server.registerTool(
     'bp_get_markets',
