@@ -1122,6 +1122,13 @@ function docsStatusReport() {
 function buildServer() {
   const server = new McpServer({ name: 'backpack-lookup', version: '2.2.0' });
 
+  // Mark every tool as read-only so ChatGPT (and other MCP clients) don't treat
+  // lookups as write actions that need approval. All tools here only read public data.
+  const READ_ONLY_ANNOTATIONS = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
+  const originalRegisterTool = server.registerTool.bind(server);
+  server.registerTool = (name, config, handler) =>
+    originalRegisterTool(name, { ...config, annotations: { ...READ_ONLY_ANNOTATIONS, ...(config.annotations || {}) } }, handler);
+
   server.registerTool(
     'bp_get_markets',
     {
