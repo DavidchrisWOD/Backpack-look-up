@@ -31,6 +31,9 @@
  *  - bp_get_ping                       raw API connectivity check
  *  - bp_get_time                       server time (for clock-drift/signature troubleshooting)
  *  - bp_get_wallets                    supported deposit/withdrawal chains
+ *  - bp_get_stock_indicative_quote     indicative RFQ quote for a tokenized stock (price, estimate, reason if none)
+ *  - bp_get_stock_corporate_actions    stock splits / dividends and the steps Backpack does for each
+ *  - bp_get_borrow_lend_apy            borrow, lend and staking APY rates
  *
  * Documentation tools (search ALL official public Backpack docs):
  *  - bp_search_docs   ranked search over Help Center, Trading Guide, EU + JP help centers, API reference
@@ -68,6 +71,20 @@ function fetchJson(path) {
   });
 }
 
+// Some endpoints were renamed; the old path still works but is deprecated. Try the documented
+// (new) path first and only fall back to the old one if the new one cannot be read.
+async function fetchJsonFirst(paths) {
+  let firstErr;
+  for (const p of paths) {
+    try {
+      return await fetchJson(p);
+    } catch (e) {
+      if (!firstErr) firstErr = e;
+    }
+  }
+  throw firstErr;
+}
+
 // Backpack's kline endpoint wants UTC seconds (not ms). Accepts a plain
 // integer (assumed to already be seconds) or an ISO-8601 string like
 // "2026-08-12T12:30:00Z", which gets converted to seconds.
@@ -83,6 +100,7 @@ function parseTimeToSeconds(value) {
   return Math.trunc(parsedMs / 1000);
 }
 
+const MARKET_TYPES = ['SPOT', 'PERP', 'IPERP', 'DATED', 'PREDICTION', 'RFQ', 'OPTION'];
 const KLINE_INTERVALS = ['1s', '1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '8h', '12h', '1d', '3d', '1w', '1month'];
 
 // ===========================================================================
@@ -486,7 +504,7 @@ function parseRedocHtml(html, baseUrl) {
 // sub-sections are merged into ONE page titled "Get K-lines [GET /api/v1/klines]", with the
 // operation's own anchor, and each part is labelled inside the text.
 const REDOC_OP_ANCHOR = /^tag\/[^/]+\/operation\//;
-const REDOC_SUB_TITLE = /^(?:query|header|path|cookie) Parameters$|^Request Body schema\b|^Responses$|^Request samples$|^Response samples$/i;
+const REDOC_SUB_TITLE = /^(?:query|header|path|cookie) Parameters$|^Request Body\b|^Responses$|^Request samples$|^Response samples$|^(?:Request|Response|Session) headers?$|^(?:Signed|Session) request$|^Example response$|^Request$/i;
 
 function redocSubLabel(title) {
   return String(title).replace(/\s*\[[^\]]*\]\s*$/, '').trim();
@@ -1102,7 +1120,7 @@ function docsStatusReport() {
 
 
 function buildServer() {
-  const server = new McpServer({ name: 'backpack-lookup', version: '2.1.0' });
+  const server = new McpServer({ name: 'backpack-lookup', version: '2.2.0' });
 
   server.registerTool(
     'bp_get_markets',
@@ -1112,9 +1130,9 @@ function buildServer() {
         'List all markets supported by Backpack Exchange (spot, perp, and other types), with symbols, base/quote assets, and trading filters (tick size, min/max quantity, etc). Use this to confirm a symbol exists or check its trading rules.',
       inputSchema: {
         marketType: z
-          .array(z.enum(['SPOT', 'PERP', 'IPERP', 'DATED', 'PREDICTION', 'RFQ']))
+          .array(z.enum(MARKET_TYPES))
           .optional()
-          .describe('Filter by market type(s). Defaults to spot and perp if omitted.')
+          .describe('Filter by market type(s). Defaults to spot and perp if omitted. RFQ = tokenized-stock RFQ markets, OPTION = options.')
       }
     },
     async ({ marketType }) => {
@@ -1136,14 +1154,22 @@ function buildServer() {
     {
       title: 'Get Backpack ticker',
       description:
-        'Get 24h ticker stats (last price, high, low, volume, price change) for a single market symbol, or for every market if no symbol is given.',
+        'Get ticker stats (last price, high, low, volume, price change) for a single market symbol, or for every market if no symbol is given. Default window is 24h (interval 1d); interval 1w gives 7 days. With no symbol only spot and perp markets are returned unless marketType is set (use RFQ for tokenized stocks). source=External returns external-market stats for tokenized stocks only (interval 1d only); the default Venue source is venue-traded data only.',
       inputSchema: {
-        symbol: z.string().optional().describe('Market symbol, e.g. SOL_USDC. Omit to get tickers for every market.')
+        symbol: z.string().optional().describe('Market symbol, e.g. SOL_USDC. Omit to get tickers for every market.'),
+        interval: z.enum(['1d', '1w']).optional().describe('Window: 1d (default) or 1w.'),
+        source: z.enum(['Venue', 'External']).optional().describe('Venue (default) = venue-traded data. External = external-market stats, tokenized stocks only, interval 1d only.'),
+        marketType: z.array(z.enum(MARKET_TYPES)).optional().describe('Only when no symbol is given: which market types to return. Defaults to spot and perp.')
       }
     },
-    async ({ symbol }) => {
+    async ({ symbol, interval, source, marketType }) => {
       try {
-        const path = symbol ? `/ticker?symbol=${encodeURIComponent(symbol)}` : '/tickers';
+        const q = [];
+        if (symbol) q.push(`symbol=${encodeURIComponent(symbol)}`);
+        if (interval) q.push(`interval=${encodeURIComponent(interval)}`);
+        if (source) q.push(`source=${encodeURIComponent(source)}`);
+        if (!symbol && marketType && marketType.length) for (const t of marketType) q.push(`marketType=${encodeURIComponent(t)}`);
+        const path = (symbol ? '/ticker' : '/tickers') + (q.length ? '?' + q.join('&') : '');
         const data = await fetchJson(path);
         return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
       } catch (err) {
@@ -1163,16 +1189,20 @@ function buildServer() {
         interval: z.enum(KLINE_INTERVALS).describe('Candle interval. Use 1m or 1s for precise trigger-time investigation.'),
         startTime: z.union([z.number(), z.string()]).describe('Start of window: UTC seconds epoch or ISO-8601 string'),
         endTime: z.union([z.number(), z.string()]).optional().describe('End of window: UTC seconds epoch or ISO-8601 string (defaults to now)'),
-        priceType: z.enum(['Last', 'Index', 'Mark']).optional().describe('Defaults to Last (traded price). Use Mark to check liquidation/SL trigger price.')
+        priceType: z.enum(['Last', 'Index', 'Mark']).optional().describe('Defaults to Last (traded price). Use Mark to check liquidation/SL trigger price.'),
+        source: z.enum(['Venue', 'External']).optional().describe('Venue (default) = venue-traded data only (for tokenized stocks the raw venue tape). External = external-market series, tokenized stocks only, priceType Last only.'),
+        fill: z.boolean().optional().describe('Default true: a bucket with no trades gets a flat row at the previous close. false returns only buckets that have a bar and is valid only with source=External.')
       }
     },
-    async ({ symbol, interval, startTime, endTime, priceType }) => {
+    async ({ symbol, interval, startTime, endTime, priceType, source, fill }) => {
       try {
         const startSec = parseTimeToSeconds(startTime);
         const endSec = parseTimeToSeconds(endTime);
         let path = `/klines?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}&startTime=${startSec}`;
         if (endSec !== undefined) path += `&endTime=${endSec}`;
         if (priceType) path += `&priceType=${encodeURIComponent(priceType)}`;
+        if (source) path += `&source=${encodeURIComponent(source)}`;
+        if (fill !== undefined) path += `&fill=${fill ? 'true' : 'false'}`;
         const data = await fetchJson(path);
         return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
       } catch (err) {
@@ -1189,7 +1219,7 @@ function buildServer() {
         'Get current mark price, index price, and funding rate for futures/perp markets (or one specific symbol). This is the live snapshot; use bp_get_klines with priceType=Mark for historical mark price at a specific past time.',
       inputSchema: {
         symbol: z.string().optional().describe('Market symbol. Omit to get all.'),
-        marketType: z.enum(['SPOT', 'PERP', 'IPERP', 'DATED', 'PREDICTION', 'RFQ']).optional().describe('Defaults to PERP.')
+        marketType: z.enum(MARKET_TYPES).optional().describe('Defaults to PERP.')
       }
     },
     async ({ symbol, marketType }) => {
@@ -1346,7 +1376,7 @@ function buildServer() {
     },
     async () => {
       try {
-        const data = await fetchJson('/market-sessions');
+        const data = await fetchJsonFirst(['/stockSessions', '/market-sessions']);
         return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
       } catch (err) {
         return { content: [{ type: 'text', text: 'Error: ' + err.message }], isError: true };
@@ -1364,7 +1394,7 @@ function buildServer() {
     },
     async () => {
       try {
-        const data = await fetchJson('/market-holidays');
+        const data = await fetchJsonFirst(['/stockHolidays', '/market-holidays']);
         return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
       } catch (err) {
         return { content: [{ type: 'text', text: 'Error: ' + err.message }], isError: true };
@@ -1429,17 +1459,17 @@ function buildServer() {
     'bp_get_borrow_lend_markets_history',
     {
       title: 'Get Backpack borrow/lend market rate history',
-      description: 'Get historical borrow/lend rates for Backpack\'s lending markets.',
+      description: 'Get historical borrow/lend rates for Backpack\'s lending markets. The API requires an interval (1d, 1w, 1month or 1year); 1d is used if you omit it.',
       inputSchema: {
         symbol: z.string().optional().describe('Asset/market symbol to filter by. Omit for all.'),
-        interval: z.string().optional().describe('Time interval for the history, e.g. 1d.')
+        interval: z.enum(['1d', '1w', '1month', '1year']).optional().describe('History window: 1d (default), 1w, 1month or 1year.')
       }
     },
     async ({ symbol, interval }) => {
       try {
         const params = [];
         if (symbol) params.push(`symbol=${encodeURIComponent(symbol)}`);
-        if (interval) params.push(`interval=${encodeURIComponent(interval)}`);
+        params.push(`interval=${encodeURIComponent(interval || '1d')}`);
         const path = '/borrowLend/markets/history' + (params.length ? '?' + params.join('&') : '');
         const data = await fetchJson(path);
         return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
@@ -1472,14 +1502,83 @@ function buildServer() {
     'bp_get_open_interest',
     {
       title: 'Get Backpack open interest',
-      description: 'Get current open interest for a market symbol, or all markets if omitted. Useful for gauging market conditions and position crowding.',
+      description: 'Get current open interest for a market symbol, or all markets if omitted (spot and perp unless marketType is set). Useful for gauging market conditions and position crowding.',
       inputSchema: {
-        symbol: z.string().optional().describe('Market symbol. Omit for all.')
+        symbol: z.string().optional().describe('Market symbol. Omit for all.'),
+        marketType: z.array(z.enum(MARKET_TYPES)).optional().describe('Only when no symbol is given: which market types to return. Defaults to spot and perp.')
+      }
+    },
+    async ({ symbol, marketType }) => {
+      try {
+        const q = [];
+        if (symbol) q.push(`symbol=${encodeURIComponent(symbol)}`);
+        else if (marketType && marketType.length) for (const t of marketType) q.push(`marketType=${encodeURIComponent(t)}`);
+        const path = '/openInterest' + (q.length ? '?' + q.join('&') : '');
+        const data = await fetchJson(path);
+        return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+      } catch (err) {
+        return { content: [{ type: 'text', text: 'Error: ' + err.message }], isError: true };
+      }
+    }
+  );
+
+  server.registerTool(
+    'bp_get_stock_indicative_quote',
+    {
+      title: 'Get Backpack indicative stock quote',
+      description:
+        'Get the price Backpack\'s stock quoter would quote RIGHT NOW on an RFQ for a tokenized stock (symbol, side, quantity), or the reason no quote is available (e.g. noActiveSession, marketHoliday, quantityBelowMinimum, quantityStepSize, stalePrice). price is the limit price (settles at this price or better); estimatedPrice is only an estimate; restingLimitBound is the price band for stock limit orders; lastClose is a reference price shown only when there is no quote. Not a guarantee and not account-specific. Use it for "why did my stock order get no quote / expire" tickets, together with bp_get_securities and bp_get_market_sessions data.',
+      inputSchema: {
+        symbol: z.string().describe('Stock symbol, e.g. AAPL or AAPL.US'),
+        side: z.enum(['Bid', 'Ask']).describe('Side of the RFQ as the requester sees it (Bid = buying).'),
+        quantity: z.string().describe('Base quantity of the RFQ as a decimal string, e.g. "1" or "0.5"')
+      }
+    },
+    async ({ symbol, side, quantity }) => {
+      try {
+        const path = `/stockIndicativeQuote?symbol=${encodeURIComponent(symbol)}&side=${encodeURIComponent(side)}&quantity=${encodeURIComponent(quantity)}`;
+        const data = await fetchJson(path);
+        return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+      } catch (err) {
+        return { content: [{ type: 'text', text: 'Error: ' + err.message }], isError: true };
+      }
+    }
+  );
+
+  server.registerTool(
+    'bp_get_stock_corporate_actions',
+    {
+      title: 'Get Backpack stock corporate actions',
+      description:
+        'Get the stock splits and dividends that two or more sources agree on, from 45 days ago to 90 days ahead, with the steps Backpack performs for each (OnchainRebase, ExchangePayout, Split, OnchainSplit), each step\'s state (Scheduled, InProgress, Overdue, Done) and due time, plus for splits the order-book closing/reopening times and quantity limits before/after. Use it for tickets about a stock that is halted, a deposit/withdrawal of a stock token that is paused, a missing dividend, or changed balances after a split.',
+      inputSchema: {
+        symbol: z.string().optional().describe('Only the actions of this stock, e.g. MU.US or MU. Omit for all listed stocks.')
       }
     },
     async ({ symbol }) => {
       try {
-        const path = '/openInterest' + (symbol ? `?symbol=${encodeURIComponent(symbol)}` : '');
+        const path = '/stocks/corporateActions' + (symbol ? `?symbol=${encodeURIComponent(symbol)}` : '');
+        const data = await fetchJson(path);
+        return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+      } catch (err) {
+        return { content: [{ type: 'text', text: 'Error: ' + err.message }], isError: true };
+      }
+    }
+  );
+
+  server.registerTool(
+    'bp_get_borrow_lend_apy',
+    {
+      title: 'Get Backpack borrow/lend and staking APY',
+      description:
+        'Get the current borrow and lend APY rates for every borrow/lend market, plus the staking APY rates (symbol, dilutionFactor, stakingRate). Optional tierId (VIP tier) only affects the USDC staking yield: tiers below 6, or no tierId, give the base rate. For live market utilisation use bp_get_borrow_lend_markets; for history use bp_get_borrow_lend_markets_history.',
+      inputSchema: {
+        tierId: z.number().int().min(0).optional().describe('Optional VIP tier id. Affects only the USDC staking yield; tiers below 6 return the base rate.')
+      }
+    },
+    async ({ tierId }) => {
+      try {
+        const path = '/borrowLend/apy' + (tierId !== undefined ? `?tierId=${tierId}` : '');
         const data = await fetchJson(path);
         return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
       } catch (err) {
