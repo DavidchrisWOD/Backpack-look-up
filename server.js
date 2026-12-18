@@ -47,15 +47,27 @@
 
 const express = require('express');
 const https = require('https');
+const http = require('http');
 const { z } = require('zod');
 const { McpServer } = require('@modelcontextprotocol/sdk/server/mcp.js');
 const { StreamableHTTPServerTransport } = require('@modelcontextprotocol/sdk/server/streamableHttp.js');
 
-const BASE_URL = 'https://api.backpack.exchange/api/v1';
+// BACKPACK_API_BASE exists only so automated tests can point the server at a local fake.
+// Leave it unset in production: the default below is used, exactly as before.
+// Plain http: is accepted only for loopback test servers, never for a real host.
+const BASE_URL = (process.env.BACKPACK_API_BASE || 'https://api.backpack.exchange/api/v1').replace(/\/$/, '');
+const BASE_PROTOCOL = new URL(BASE_URL).protocol;
+if (BASE_PROTOCOL === 'http:' && !['127.0.0.1', 'localhost', '[::1]'].includes(new URL(BASE_URL).hostname)) {
+  throw new Error('BACKPACK_API_BASE may use http: only for a loopback test server (127.0.0.1, localhost or [::1]).');
+}
+if (BASE_PROTOCOL !== 'http:' && BASE_PROTOCOL !== 'https:') {
+  throw new Error('BACKPACK_API_BASE must be an http(s) URL.');
+}
+const apiClient = BASE_PROTOCOL === 'http:' ? http : https;
 
 function fetchJson(path) {
   return new Promise((resolve, reject) => {
-    https
+    apiClient
       .get(BASE_URL + path, { headers: { Accept: 'application/json' } }, (res) => {
         let data = '';
         res.on('data', (chunk) => (data += chunk));
