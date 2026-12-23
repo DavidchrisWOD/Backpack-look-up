@@ -1,0 +1,548 @@
+{
+  "bp_get_assets": {
+    "type": "object",
+    "properties": {},
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "bp_get_borrow_lend_apy": {
+    "type": "object",
+    "properties": {
+      "tierId": {
+        "description": "Optional VIP tier id. Affects only the USDC staking yield; tiers below 6 return the base rate.",
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      }
+    },
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "bp_get_borrow_lend_markets": {
+    "type": "object",
+    "properties": {},
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "bp_get_borrow_lend_markets_history": {
+    "type": "object",
+    "properties": {
+      "symbol": {
+        "description": "Asset/market symbol to filter by. Omit for all.",
+        "type": "string"
+      },
+      "interval": {
+        "description": "History window: 1d (default), 1w, 1month or 1year.",
+        "type": "string",
+        "enum": [
+          "1d",
+          "1w",
+          "1month",
+          "1year"
+        ]
+      }
+    },
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "bp_get_collateral": {
+    "type": "object",
+    "properties": {},
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "bp_get_depth": {
+    "type": "object",
+    "properties": {
+      "symbol": {
+        "type": "string",
+        "description": "Market symbol, e.g. SOL_USDC"
+      },
+      "limit": {
+        "description": "Price levels per side. Defaults to a large window if omitted.",
+        "type": "string",
+        "enum": [
+          "5",
+          "10",
+          "20",
+          "50",
+          "100",
+          "500",
+          "1000"
+        ]
+      }
+    },
+    "required": [
+      "symbol"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "bp_get_funding_rates": {
+    "type": "object",
+    "properties": {
+      "symbol": {
+        "type": "string",
+        "description": "Market symbol to query."
+      },
+      "limit": {
+        "description": "Number to return (default 100, max 10000).",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "offset": {
+        "description": "Pagination offset (default 0).",
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      }
+    },
+    "required": [
+      "symbol"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "bp_get_historical_trades": {
+    "type": "object",
+    "properties": {
+      "symbol": {
+        "type": "string",
+        "description": "Market symbol to query trades for."
+      },
+      "limit": {
+        "description": "Number of trades to return (default 100, max 1000).",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "offset": {
+        "description": "Pagination offset (default 0).",
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      }
+    },
+    "required": [
+      "symbol"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "bp_get_klines": {
+    "type": "object",
+    "properties": {
+      "symbol": {
+        "type": "string",
+        "description": "Market symbol, e.g. SOL_USDC_PERP"
+      },
+      "interval": {
+        "type": "string",
+        "enum": [
+          "1s",
+          "1m",
+          "3m",
+          "5m",
+          "15m",
+          "30m",
+          "1h",
+          "2h",
+          "4h",
+          "6h",
+          "8h",
+          "12h",
+          "1d",
+          "3d",
+          "1w",
+          "1month"
+        ],
+        "description": "Candle interval. Use 1m or 1s for precise trigger-time investigation."
+      },
+      "startTime": {
+        "description": "Start of window: UTC seconds epoch or ISO-8601 string",
+        "type": [
+          "number",
+          "string"
+        ]
+      },
+      "endTime": {
+        "description": "End of window: UTC seconds epoch or ISO-8601 string (defaults to now)",
+        "type": [
+          "number",
+          "string"
+        ]
+      },
+      "priceType": {
+        "description": "Defaults to Last (traded price). Use Mark to check liquidation/SL trigger price.",
+        "type": "string",
+        "enum": [
+          "Last",
+          "Index",
+          "Mark"
+        ]
+      },
+      "source": {
+        "description": "Venue (default) = venue-traded data only (for tokenized stocks the raw venue tape). External = external-market series, tokenized stocks only, priceType Last only.",
+        "type": "string",
+        "enum": [
+          "Venue",
+          "External"
+        ]
+      },
+      "fill": {
+        "description": "Default true: a bucket with no trades gets a flat row at the previous close. false returns only buckets that have a bar and is valid only with source=External.",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "symbol",
+      "interval",
+      "startTime"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "bp_get_mark_prices": {
+    "type": "object",
+    "properties": {
+      "symbol": {
+        "description": "Market symbol. Omit to get all.",
+        "type": "string"
+      },
+      "marketType": {
+        "description": "Defaults to PERP.",
+        "type": "string",
+        "enum": [
+          "SPOT",
+          "PERP",
+          "IPERP",
+          "DATED",
+          "PREDICTION",
+          "RFQ",
+          "OPTION"
+        ]
+      }
+    },
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "bp_get_market": {
+    "type": "object",
+    "properties": {
+      "symbol": {
+        "type": "string",
+        "description": "Market symbol, e.g. SOL_USDC"
+      }
+    },
+    "required": [
+      "symbol"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "bp_get_market_holidays": {
+    "type": "object",
+    "properties": {},
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "bp_get_market_sessions": {
+    "type": "object",
+    "properties": {},
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "bp_get_markets": {
+    "type": "object",
+    "properties": {
+      "marketType": {
+        "description": "Filter by market type(s). Defaults to spot and perp if omitted. RFQ = tokenized-stock RFQ markets, OPTION = options.",
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "SPOT",
+            "PERP",
+            "IPERP",
+            "DATED",
+            "PREDICTION",
+            "RFQ",
+            "OPTION"
+          ]
+        }
+      }
+    },
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "bp_get_open_interest": {
+    "type": "object",
+    "properties": {
+      "symbol": {
+        "description": "Market symbol. Omit for all.",
+        "type": "string"
+      },
+      "marketType": {
+        "description": "Only when no symbol is given: which market types to return. Defaults to spot and perp.",
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "SPOT",
+            "PERP",
+            "IPERP",
+            "DATED",
+            "PREDICTION",
+            "RFQ",
+            "OPTION"
+          ]
+        }
+      }
+    },
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "bp_get_ping": {
+    "type": "object",
+    "properties": {},
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "bp_get_recent_trades": {
+    "type": "object",
+    "properties": {
+      "symbol": {
+        "type": "string",
+        "description": "Market symbol to query trades for."
+      },
+      "limit": {
+        "description": "Number of trades to return (default 100, max 1000).",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      }
+    },
+    "required": [
+      "symbol"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "bp_get_securities": {
+    "type": "object",
+    "properties": {},
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "bp_get_stock_corporate_actions": {
+    "type": "object",
+    "properties": {
+      "symbol": {
+        "description": "Only the actions of this stock, e.g. MU.US or MU. Omit for all listed stocks.",
+        "type": "string"
+      }
+    },
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "bp_get_stock_indicative_quote": {
+    "type": "object",
+    "properties": {
+      "symbol": {
+        "type": "string",
+        "description": "Stock symbol, e.g. AAPL or AAPL.US"
+      },
+      "side": {
+        "type": "string",
+        "enum": [
+          "Bid",
+          "Ask"
+        ],
+        "description": "Side of the RFQ as the requester sees it (Bid = buying)."
+      },
+      "quantity": {
+        "type": "string",
+        "description": "Base quantity of the RFQ as a decimal string, e.g. \"1\" or \"0.5\""
+      }
+    },
+    "required": [
+      "symbol",
+      "side",
+      "quantity"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "bp_get_system_status": {
+    "type": "object",
+    "properties": {},
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "bp_get_ticker": {
+    "type": "object",
+    "properties": {
+      "symbol": {
+        "description": "Market symbol, e.g. SOL_USDC. Omit to get tickers for every market.",
+        "type": "string"
+      },
+      "interval": {
+        "description": "Window: 1d (default) or 1w.",
+        "type": "string",
+        "enum": [
+          "1d",
+          "1w"
+        ]
+      },
+      "source": {
+        "description": "Venue (default) = venue-traded data. External = external-market stats, tokenized stocks only, interval 1d only.",
+        "type": "string",
+        "enum": [
+          "Venue",
+          "External"
+        ]
+      },
+      "marketType": {
+        "description": "Only when no symbol is given: which market types to return. Defaults to spot and perp.",
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "SPOT",
+            "PERP",
+            "IPERP",
+            "DATED",
+            "PREDICTION",
+            "RFQ",
+            "OPTION"
+          ]
+        }
+      }
+    },
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "bp_get_time": {
+    "type": "object",
+    "properties": {},
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "bp_get_wallets": {
+    "type": "object",
+    "properties": {},
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "bp_grep_docs": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string",
+        "minLength": 2,
+        "description": "Exact text to find (matched literally, whitespace-flexible, case-insensitive by default)."
+      },
+      "source": {
+        "description": "Limit to these sources. Omit to search everything.",
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "help",
+            "guide",
+            "eu",
+            "jp",
+            "api"
+          ]
+        }
+      },
+      "case_sensitive": {
+        "description": "Match case exactly (default false).",
+        "type": "boolean"
+      },
+      "max_matches": {
+        "description": "How many context snippets to return (default 15, max 50).",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 50
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "bp_list_docs": {
+    "type": "object",
+    "properties": {
+      "source": {
+        "description": "List the pages of this source. Omit for a coverage summary only.",
+        "type": "string",
+        "enum": [
+          "help",
+          "guide",
+          "eu",
+          "jp",
+          "api"
+        ]
+      },
+      "offset": {
+        "description": "Skip this many pages (for paging).",
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "limit": {
+        "description": "Pages to return (default 100, max 300).",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 300
+      }
+    },
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "bp_read_doc": {
+    "type": "object",
+    "properties": {
+      "url": {
+        "type": "string",
+        "description": "Page URL exactly as returned by bp_search_docs / bp_list_docs."
+      },
+      "offset": {
+        "description": "Character offset to start from (use match_offset from a search result, or next_offset to continue).",
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "max_chars": {
+        "description": "Piece size (default 12000, max 30000).",
+        "type": "integer",
+        "minimum": 500,
+        "maximum": 30000
+      },
+      "find": {
+        "description": "Start reading near the first occurrence of this phrase (case-insensitive). Overrides offset.",
+        "type": "string"
+      },
+      "full": {
+        "description": "API sections only: show every value of long enum lists instead of the shortened view.",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "url"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "bp_search_docs": {
+    "type": "object",
+    "properties": {
+      "query": {
+        "type": "string",
+        "minLength": 2,
+        "description": "What to look for, in plain words, e.g. \"liquidation fee perpetual futures\" or \"withdrawal limit KYC\". Japanese queries work for the jp source."
+      },
+      "source": {
+        "description": "Limit the search to these sources (e.g. [\"eu\"] for an EU customer). Omit to search everything.",
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "help",
+            "guide",
+            "eu",
+            "jp",
+            "api"
+          ]
+        }
+      },
+      "limit": {
+        "description": "How many pages to return (default 8, max 20).",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20
+      }
+    },
+    "required": [
+      "query"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  }
+}

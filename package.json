@@ -4,7 +4,9 @@
   "description": "Remote MCP server for Backpack Exchange public market data (no account access - public endpoints only)",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test --test-timeout=120000 \"test/**/*.test.js\"",
+    "test:ci": "node --test --test-timeout=120000 --test-reporter=tap \"test/**/*.test.js\""
   },
   "engines": {
     "node": ">=18"
